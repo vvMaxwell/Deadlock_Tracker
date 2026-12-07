@@ -135,3 +135,48 @@ def test_history_failure_does_not_hide_available_player_totals():
     assert summary.hero_stats[0].matches_played == 200
     assert summary.recent_matches == []
     assert any('history' in text for text in summary.notices)
+
+
+@pytest.mark.parametrize("path", ["/heroes/1/infernus/rank-distribution", "/heroes/1/old-slug/rank-distribution"])
+def test_retired_hero_rank_bookmarks_explain_removal_without_upstream(monkeypatch, path):
+    def unexpected_service():
+        pytest.fail("Retired bookmarks must not call upstream")
+
+    monkeypatch.setattr(web, "PlayerService", unexpected_service)
+    response = TestClient(web.app).get(path, follow_redirects=False)
+    assert response.status_code == 410
+    assert "no longer" in response.text
+    assert 'href="/rank-distribution"' in response.text
+    assert "noindex" in response.text
+
+
+def test_build_stats_use_supported_single_hero_query():
+    api = DeadlockAPI()
+
+    async def get(url, params=None):
+        assert url.endswith("/v1/analytics/hero-build-stats")
+        assert params == {"hero_ids": "1", "min_matches": "20", "min_unix_timestamp": "1794009600", "min_average_badge": "41"}
+        return [dict(hero_id=1, hero_build_id=42, wins=20, losses=5, matches=25)]
+
+    api._get_json = get
+    rows = asyncio.run(api.get_hero_build_stats(hero_id=1, min_unix_timestamp=1794009600, min_average_badge=41))
+    assert [(row.hero_build_id, row.wins) for row in rows] == [(42, 20)]
+
+
+@pytest.mark.parametrize("prefix", ["/players/123", "/players/123/tester"])
+def test_bad_match_id_returns_friendly_404_without_upstream(monkeypatch, prefix):
+    def unexpected_service():
+        pytest.fail("Invalid match IDs must not call upstream")
+
+    monkeypatch.setattr(web, "PlayerService", unexpected_service)
+    for match_id in ("not-a-match", "0", "-1", "1_000", "9223372036854775808"):
+        response = TestClient(web.app).get(f"{prefix}/matches/{match_id}", follow_redirects=False)
+        assert response.status_code == 404
+        assert "Match Not Found" in response.text
+        assert "positive match ID" in response.text
+
+
+def test_header_search_uses_short_hint_without_losing_accessible_label():
+    response = TestClient(web.app).get("/faq")
+    assert 'placeholder="Name, Steam URL or ID"' in response.text
+    assert 'for="header-player-search">Search player, profile URL, or account ID' in response.text

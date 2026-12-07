@@ -171,7 +171,7 @@ def test_sitemap_lists_hero_item_and_patch_detail_pages(monkeypatch) -> None:
     assert "<loc>http://testserver/builds/1/abrams</loc>" in response.text
     assert "<loc>http://testserver/heroes/1/abrams/items</loc>" in response.text
     assert "<loc>http://testserver/heroes/1/abrams/matchups</loc>" in response.text
-    assert "<loc>http://testserver/heroes/1/abrams/rank-distribution</loc>" in response.text
+    assert "/heroes/1/abrams/rank-distribution" not in response.text
     assert "<loc>http://testserver/items/101/mystic-shot</loc>" in response.text
     assert "<loc>http://testserver/patch-notes/125825/04-10-2026-update</loc>" in response.text
 
@@ -1460,17 +1460,6 @@ def test_rank_distribution_page_renders(monkeypatch) -> None:
                 DeadlockRankInfo(tier=8, name="Oracle", color="#888", image_large=None, image_chalk=None),
             ]
 
-        async def get_hero_info(self) -> dict[int, DeadlockHeroInfo]:
-            return {
-                1: DeadlockHeroInfo(
-                    hero_id=1,
-                    name="Abrams",
-                    icon_small="https://example.com/abrams.png",
-                    portrait_url=None,
-                    background_image_url=None,
-                )
-            }
-
     class FakePlayerService:
         def __init__(self) -> None:
             self.api = FakeApi()
@@ -1483,7 +1472,9 @@ def test_rank_distribution_page_renders(monkeypatch) -> None:
     assert response.status_code == 200
     assert "Deadlock Rank Distribution" in response.text
     assert "Visible Players" in response.text
-    assert "/heroes/1/abrams/rank-distribution" in response.text
+    assert "These are account-wide ranks" in response.text
+    assert "Hero Rank Pages" not in response.text
+    assert "Can I view rank distribution by hero?" not in response.text
 
 
 def test_filtered_best_heroes_page_is_noindex(monkeypatch) -> None:
