@@ -555,20 +555,6 @@ async def sitemap_xml(request: Request) -> Response:
                         changefreq="weekly",
                         priority="0.76",
                     ),
-                    _sitemap_entry(
-                        _public_url(
-                            request,
-                            str(
-                                request.url_for(
-                                    "hero_rank_distribution",
-                                    hero_id=str(hero.hero_id),
-                                    hero_slug=hero_slug,
-                                )
-                            ),
-                        ),
-                        changefreq="weekly",
-                        priority="0.72",
-                    ),
                 ]
             )
             entries.extend(
@@ -1593,13 +1579,6 @@ async def leaderboard_region_hero(
             hero_detail_url=str(
                 request.url_for("hero_detail", hero_id=str(hero.hero_id), hero_slug=_slugify(hero.name))
             ),
-            hero_rank_distribution_url=str(
-                request.url_for(
-                    "hero_rank_distribution",
-                    hero_id=str(hero.hero_id),
-                    hero_slug=_slugify(hero.name),
-                )
-            ),
         ),
     ))
 
@@ -1610,7 +1589,6 @@ async def rank_distribution(request: Request) -> HTMLResponse:
     try:
         distribution = await api.get_player_rank_distribution()
         rank_info = await api.get_rank_info()
-        hero_info = await api.get_hero_info()
     except DeadlockError as error:
         return _html_response(TEMPLATES.TemplateResponse(
             request,
@@ -1627,38 +1605,20 @@ async def rank_distribution(request: Request) -> HTMLResponse:
 
     tiers = _build_player_rank_distribution_views(distribution, rank_info)
     summary_cards = _build_rank_distribution_summary_views(distribution, rank_info)
-    hero_cards = [
-        StreetBrawlHeroCardView(
-            hero_id=hero.hero_id,
-            hero_name=hero.name,
-            hero_icon_url=hero.icon_small,
-            hero_portrait_url=hero.portrait_url,
-            hero_background_image_url=hero.background_image_url,
-            build_url=str(
-                request.url_for(
-                    "hero_rank_distribution",
-                    hero_id=str(hero.hero_id),
-                    hero_slug=_slugify(hero.name),
-                )
-            ),
-        )
-        for hero in sorted(hero_info.values(), key=lambda item: item.name.casefold())
-    ]
-
     return _html_response(TEMPLATES.TemplateResponse(
         request,
         "rank_distribution.html",
         _base_context(
             request,
             page_title="Deadlock Rank Distribution | Deadlock Stats Tracker",
-            meta_description="See a rough Deadlock rank distribution and open hero-specific rank pages.",
+            meta_description="See the distribution of visible Deadlock players by account rank.",
             structured_data=[
                 {
                     "@context": "https://schema.org",
                     "@type": "CollectionPage",
                     "name": "Deadlock Rank Distribution",
                     "url": _public_url(request, str(request.url_for("rank_distribution"))),
-                    "description": "See a rough Deadlock rank distribution and open hero-specific rank pages.",
+                    "description": "See the distribution of visible Deadlock players by account rank.",
                 },
                 _breadcrumb_structured_data(
                     request,
@@ -1667,29 +1627,17 @@ async def rank_distribution(request: Request) -> HTMLResponse:
                         ("Rank Distribution", str(request.url_for("rank_distribution"))),
                     ],
                 ),
-                _item_list_structured_data(
-                    "Deadlock Hero Rank Distribution Pages",
-                    [
-                        (hero.hero_name, _public_url(request, hero.build_url))
-                        for hero in hero_cards[:30]
-                    ],
-                ),
                 _faq_structured_data(
                     [
                         (
                             "What does the Deadlock rank distribution show?",
                             "The rank distribution page summarizes visible Deadlock player ranks and shows how many visible players appear in each badge range.",
                         ),
-                        (
-                            "Can I view rank distribution by hero?",
-                            "Yes. Each hero has a rank distribution page showing where that hero appears most often across visible ranked players.",
-                        ),
                     ]
                 ),
             ],
             rank_distribution=tiers,
             summary_cards=summary_cards,
-            hero_cards=hero_cards,
         ),
     ))
 
@@ -1700,104 +1648,15 @@ async def rank_distribution(request: Request) -> HTMLResponse:
     name="hero_rank_distribution",
 )
 async def hero_rank_distribution(request: Request, hero_id: str, hero_slug: str) -> HTMLResponse:
-    api = PlayerService().api
-    parsed_hero_id = _parse_optional_int(hero_id)
-    if parsed_hero_id is None:
-        return _html_response(TEMPLATES.TemplateResponse(
-            request,
-            "error.html",
-            _base_context(
-                request,
-                page_title="Hero Rank Distribution Not Found | Deadlock Stats Tracker",
-                meta_description="That Deadlock hero rank distribution page could not be loaded right now.",
-                meta_robots="noindex,follow",
-                message="That hero could not be found.",
-            ),
-            status_code=404,
-        ))
-
-    try:
-        hero_info = await api.get_hero_info()
-        hero = hero_info.get(parsed_hero_id)
-        if hero is None:
-            raise DeadlockError("That hero could not be found.")
-        distribution = await api.get_hero_rank_distribution(parsed_hero_id)
-        rank_info = await api.get_rank_info()
-    except DeadlockError as error:
-        return _html_response(TEMPLATES.TemplateResponse(
-            request,
-            "error.html",
-            _base_context(
-                request,
-                page_title="Hero Rank Distribution Not Found | Deadlock Stats Tracker",
-                meta_description="That Deadlock hero rank distribution page could not be loaded right now.",
-                meta_robots="noindex,follow",
-                message=str(error),
-            ),
-            status_code=404,
-        ))
-
-    canonical_url = _public_url(
-        request,
-        str(
-            request.url_for(
-                "hero_rank_distribution",
-                hero_id=str(hero.hero_id),
-                hero_slug=_slugify(hero.name),
-            )
-        ),
-    )
-    if request.url.path != _url_path(canonical_url):
-        return RedirectResponse(url=canonical_url, status_code=308)
-
-    tiers = _build_player_rank_distribution_views(distribution, rank_info)
-    summary_cards = _build_rank_distribution_summary_views(distribution, rank_info)
-
     return _html_response(TEMPLATES.TemplateResponse(
         request,
         "hero_rank_distribution.html",
         _base_context(
             request,
-            page_title=f"{hero.name} Rank Distribution | Deadlock Stats Tracker",
-            meta_description=f"See a rough rank distribution for visible {hero.name} players in Deadlock.",
-            canonical_url=canonical_url,
-            og_image=hero.portrait_url or hero.background_image_url or _public_url(
-                request,
-                str(request.url_for("static", path="/branding/deadlock-stats-tracker-logo-transparent.webp")),
-            ),
-            structured_data=[
-                {
-                    "@context": "https://schema.org",
-                    "@type": "CollectionPage",
-                    "name": f"{hero.name} Rank Distribution",
-                    "url": canonical_url,
-                    "description": f"See a rough rank distribution for visible {hero.name} players in Deadlock.",
-                },
-                _breadcrumb_structured_data(
-                    request,
-                    [
-                        ("Home", str(request.url_for("home"))),
-                        ("Heroes", str(request.url_for("heroes_directory"))),
-                        (hero.name, str(request.url_for("hero_detail", hero_id=str(hero.hero_id), hero_slug=_slugify(hero.name)))),
-                        ("Rank Distribution", canonical_url),
-                    ],
-                ),
-            ],
-            hero=hero,
-            rank_distribution=tiers,
-            summary_cards=summary_cards,
-            hero_detail_url=str(
-                request.url_for("hero_detail", hero_id=str(hero.hero_id), hero_slug=_slugify(hero.name))
-            ),
-            global_leaderboard_url=str(
-                request.url_for(
-                    "leaderboard_region_hero",
-                    region_slug="north-america",
-                    hero_id=str(hero.hero_id),
-                    hero_slug=_slugify(hero.name),
-                )
-            ),
+            page_title="Hero Rank Distribution Retired | Deadlock Stats Tracker",
+            meta_robots="noindex,follow",
         ),
+        status_code=410,
     ))
 
 
@@ -2699,13 +2558,6 @@ async def hero_detail(request: Request, hero_id: str, hero_slug: str) -> HTMLRes
             hero_items_url=str(request.url_for("hero_items", hero_id=str(hero.hero_id), hero_slug=_slugify(hero.name))),
             hero_matchups_url=str(request.url_for("hero_matchups", hero_id=str(hero.hero_id), hero_slug=_slugify(hero.name))),
             hero_builds_url=str(request.url_for("hero_builds", hero_id=str(hero.hero_id), hero_slug=_slugify(hero.name))),
-            hero_rank_distribution_url=str(
-                request.url_for(
-                    "hero_rank_distribution",
-                    hero_id=str(hero.hero_id),
-                    hero_slug=_slugify(hero.name),
-                )
-            ),
             hero_global_leaderboard_url=str(
                 request.url_for(
                     "leaderboard_region_hero",
@@ -3438,9 +3290,11 @@ async def player_profile_canonical(
 
 @app.get("/players/{player_input}/matches/{match_id}", response_class=HTMLResponse)
 async def match_detail(request: Request, player_input: str, match_id: str) -> HTMLResponse:
-    player_service = PlayerService()
-
     try:
+        parsed_match_id = int(match_id) if re.fullmatch(r"[0-9]{1,19}", match_id) else 0
+        if not 0 < parsed_match_id <= 2**63 - 1:
+            raise DeadlockError("Enter a valid positive match ID.")
+        player_service = PlayerService()
         resolved = await player_service.resolve_player(player_input)
         if isinstance(resolved, list):
             return _html_response(TEMPLATES.TemplateResponse(
@@ -3456,7 +3310,7 @@ async def match_detail(request: Request, player_input: str, match_id: str) -> HT
                 status_code=400,
             ))
 
-        metadata = await player_service.api.get_match_metadata(int(match_id))
+        metadata = await player_service.api.get_match_metadata(parsed_match_id)
         hero_info = await player_service.api.get_hero_info()
         item_info_map = await player_service.api.get_all_item_info()
         rank_info = await player_service.api.get_rank_info()

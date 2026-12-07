@@ -47,6 +47,10 @@ Tracking depends on the Deadlock API's ingestion and cache; this app does not ma
 
 The site audit and its verification coverage are recorded in [SITE_AUDIT.md](SITE_AUDIT.md).
 
+The API no longer publishes per-hero rank distributions. Old hero rank URLs
+return an explanatory 410 page; overall account rank distribution remains
+available at `/rank-distribution`.
+
 ## October 2026 API compatibility
 
 - Match details preserve all 13 `stats[].gold_sources` categories (kills, damage,
