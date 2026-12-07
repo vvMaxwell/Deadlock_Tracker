@@ -520,7 +520,6 @@ class DeadlockAPI:
         min_unix_timestamp: int | None = None,
     ) -> list[DeadlockHeroCounterStat]:
         params: dict[str, str] = {
-            "hero_id": str(hero_id),
             "game_mode": game_mode,
             "min_matches": str(min_matches),
         }
@@ -552,6 +551,7 @@ class DeadlockAPI:
                 enemy_creeps=item["enemy_creeps"],
             )
             for item in payload
+            if item["hero_id"] == hero_id
         ]
 
     async def get_hero_synergy_stats(
@@ -563,7 +563,6 @@ class DeadlockAPI:
         min_unix_timestamp: int | None = None,
     ) -> list[DeadlockHeroSynergyStat]:
         params: dict[str, str] = {
-            "hero_ids": str(hero_id),
             "game_mode": game_mode,
             "min_matches": str(min_matches),
         }
@@ -571,6 +570,17 @@ class DeadlockAPI:
             params["min_unix_timestamp"] = str(min_unix_timestamp)
 
         payload = await self._get_json(f"{self.base_url}/v1/analytics/hero-synergy-stats", params=params)
+        # The API returns one row per unordered pair. Orient each row so
+        # slot 1 is the requested hero and slot 2 is the teammate.
+        oriented = []
+        for item in payload:
+            if item["hero_id1"] == hero_id:
+                oriented.append(item)
+            elif item["hero_id2"] == hero_id:
+                swapped = {**item, "hero_id1": item["hero_id2"], "hero_id2": item["hero_id1"]}
+                for field in ("kills", "deaths", "assists", "denies", "last_hits", "networth", "obj_damage", "creeps"):
+                    swapped[f"{field}1"], swapped[f"{field}2"] = item[f"{field}2"], item[f"{field}1"]
+                oriented.append(swapped)
         return [
             DeadlockHeroSynergyStat(
                 hero_id1=item["hero_id1"],
@@ -594,7 +604,7 @@ class DeadlockAPI:
                 creeps1=item["creeps1"],
                 creeps2=item["creeps2"],
             )
-            for item in payload
+            for item in oriented
         ]
 
     async def get_badge_distribution(self) -> list[DeadlockBadgeDistribution]:

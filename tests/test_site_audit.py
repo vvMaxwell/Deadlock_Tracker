@@ -180,3 +180,29 @@ def test_header_search_uses_short_hint_without_losing_accessible_label():
     response = TestClient(web.app).get("/faq")
     assert 'placeholder="Name, Steam URL or ID"' in response.text
     assert 'for="header-player-search">Search player, profile URL, or account ID' in response.text
+
+
+@pytest.mark.parametrize("kind", ["counter", "synergy"])
+def test_hero_peer_stats_filter_unscoped_api_rows(kind):
+    api = DeadlockAPI()
+    fields = ("kills", "deaths", "assists", "denies", "last_hits", "networth", "obj_damage", "creeps")
+    hero_field, peer_field = ("hero_id", "enemy_hero_id") if kind == "counter" else ("hero_id1", "hero_id2")
+    suffixes = ("", "enemy_") if kind == "counter" else ("1", "2")
+    metrics = {(suffix + field if kind == "counter" else field + suffix): 0 for field in fields for suffix in suffixes}
+
+    async def get(url, params=None):
+        assert url.endswith(f"/v1/analytics/hero-{kind}-stats")
+        assert params == {"game_mode": "normal", "min_matches": "200"}
+        rows = [dict(metrics, wins=200, matches_played=300, **{hero_field: hero, peer_field: 7}) for hero in (2, 1)]
+        if kind == "synergy":
+            rows.append(dict(metrics, wins=230, matches_played=300, hero_id1=9, hero_id2=1, kills1=40, kills2=55))
+        return rows
+
+    api._get_json = get
+    rows = asyncio.run(getattr(api, f"get_hero_{kind}_stats")(hero_id=1))
+    pairs = [(getattr(row, hero_field), getattr(row, peer_field)) for row in rows]
+    if kind == "synergy":
+        assert pairs == [(1, 7), (1, 9)]
+        assert (rows[1].kills1, rows[1].kills2, rows[1].wins) == (55, 40, 230)
+    else:
+        assert pairs == [(1, 7)]
